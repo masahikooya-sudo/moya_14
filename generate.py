@@ -1,0 +1,39 @@
+"""コマンドラインから請求書PDFを一括発行する。
+
+使い方:
+    python generate.py OrderDL_20261130151500.xlsx [-o output] [--closing 2026-11-30]
+"""
+import argparse
+import datetime as dt
+import sys
+from pathlib import Path
+
+from invoice_tool import InputError, generate
+
+
+def main():
+    ap = argparse.ArgumentParser(description="横河G向け 請求書PDF 一括発行")
+    ap.add_argument("excel", help="OrderDL_*.xlsx")
+    ap.add_argument("-o", "--out", default="output", help="出力フォルダ（既定: output）")
+    ap.add_argument("--closing", help="締め日 YYYY-MM-DD（省略時は最新検収日の月末）")
+    ap.add_argument("--created", help="作成日 YYYY-MM-DD（省略時は締め日）")
+    a = ap.parse_args()
+    d = lambda s: dt.date.fromisoformat(s) if s else None
+    try:
+        results = generate(a.excel, closing=d(a.closing), created=d(a.created))
+    except InputError as e:
+        sys.exit(f"入力エラー: {e}")
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"{'コード':<9}{'会社名':<24}{'税抜合計':>12}{'手数料':>9}{'税込合計':>13}  請求書番号")
+    for r in results:
+        (out / r.file_name).write_bytes(r.pdf)
+        inv = r.invoice
+        print(f"{inv.code:<9}{inv.name:<24}{inv.subtotal:>12,}{inv.fee_total:>9,}{inv.grand_total:>13,}  {r.invoice_no}")
+        for w in r.warnings:
+            print(f"    ⚠ {w}")
+    print(f"\n{len(results)} 件のPDFを {out.resolve()} に出力しました。")
+
+
+if __name__ == "__main__":
+    main()

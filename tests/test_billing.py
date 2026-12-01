@@ -1,0 +1,64 @@
+import datetime as dt
+import io
+
+import pandas as pd
+from pypdf import PdfReader
+
+from invoice_tool import generate, load_settings
+from invoice_tool.billing import build_invoices, payment_due_date
+
+SB = "株式会社MonotaRO （SB C&S取扱品）※"
+AMZ = "アマゾンジャパン合同会社"
+
+
+def row(code, order, line, price, qty, rate, supplier, date="2026/11/10", name="テスト品"):
+    return {"バイヤ企業コード": code, "バイヤ企業名": f"会社{code}", "案件番号": order, "明細番号": line,
+            "検収単価": str(price), "検収数量": str(qty), "検収金額": str(price * qty), "消費税率": str(rate),
+            "メーカー品番": "X-1", "品名": name, "単位": "個", "検収日": date, "サプライヤ企業名": supplier}
+
+
+def excel(rows) -> io.BytesIO:
+    buf = io.BytesIO()
+    pd.DataFrame(rows).to_excel(buf, index=False)
+    buf.seek(0)
+    return buf
+
+
+ROWS = [
+    row("72526000", "PYKG2", "002-01", 5320, 1, 8, AMZ, "2026/11/05"),   # 手数料 53（税率10%）
+    row("72526000", "PYKG2", "001-01", 298, 1, 10, AMZ, "2026/11/05"),   # 手数料 2
+    row("72526000", "PYKG1", "001-01", 48400, 1, 10, SB, "2026/11/24"),  # 手数料なし
+    row("72526000", "PYKG3", "001-01", 1000, 1, 0, AMZ, "2026/10/30"),   # 非課税・前月分
+    row("34763000", "PYKG9", "001-01", 1000, 3, 10, SB),
+]
+
+
+def test_fee_and_tax_rules():
+    df = pd.read_excel(excel(ROWS), dtype=str).fillna("")
+    invs = {i.code: i for i in build_invoices(df, load_settings())}
+    p = invs["72526000"]
+    assert [f.amount for f in p.fees] == [10, 2, 53]           # floor(1000*1%)=10, 2, 53
+    assert all(f.tax_rate == 10 for f in p.fees)
+    assert p.base_by_rate() == {10: 298 + 48400 + 65, 8: 5320, 0: 1000}
+    assert p.tax_by_rate() == {10: 4876, 8: 425, 0: 0}          # 切り捨て
+    # 並び順: 検収日 → 注文番号 → 行番号
+    assert [(i.date, i.order_no, i.line_no) for i in p.items] == [
+        ("20261030", "PYKG3", "001-01"), ("20261105", "PYKG2", "001-01"),
+        ("20261105", "PYKG2", "002-01"), ("20261124", "PYKG1", "001-01")]
+    assert invs["34763000"].fees == []
+
+
+def test_payment_due_is_end_of_next_month():
+    assert payment_due_date(dt.date(2026, 11, 30), 1) == dt.date(2026, 12, 31)
+    assert payment_due_date(dt.date(2026, 12, 31), 1) == dt.date(2027, 1, 31)
+
+
+def test_generate_pdf():
+    res = generate(excel(ROWS), issued_at=dt.datetime(2026, 11, 30, 15, 42))
+    assert [r.invoice.code for r in res] == ["34763000", "72526000"]
+    p = res[1]
+    assert p.invoice_no == "26113015420" + "2"
+    text = "".join(pg.extract_text() for pg in PdfReader(io.BytesIO(p.pdf)).pages)
+    assert "請求書" in text and "支払代行手数料合計" in text
+    assert "¥60,384" in text  # 合計請求額(税込) = 税抜 55,083 + 消費税 4,876 + 425
+    assert any("締め月以外" in w for w in p.warnings)

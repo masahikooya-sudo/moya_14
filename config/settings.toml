@@ -1,0 +1,44 @@
+# 請求書発行の共通設定
+# 値を変更すると、次回の発行から反映されます。
+
+[issuer]
+name = "SB C&S株式会社"
+address1 = "東京都港区海岸１－７－１"
+address2 = "東京ポートシティ竹芝オフィスタワー"
+department = "パーチェスワン事業統括部"
+sales_rep = "青木 潤子"
+tel = "0800-222-4358"
+fax = "03-6888-5318"
+registration_no = "T9010403011485"
+# 角印・担当印の画像（任意）。存在しない場合は印影なしで出力します。
+seal_image = "assets/seal_company.png"
+stamp_image = "assets/seal_staff.png"
+
+[billing]
+# 表紙の明細行の商品名（{year}{month} は締め年月に置換）
+summary_item_name = "パーチェスワン {year}年{month}月度お取引"
+# 表紙の摘要
+summary_note = "{year}年{month}月1日～{month}月{last_day}日検収分"
+# 支払予定日 = 締め日の N か月後の月末
+payment_month_offset = 1
+# 消費税の端数処理: floor(切り捨て) / round(四捨五入) / ceil(切り上げ)
+tax_rounding = "floor"
+# 請求書番号: 締め日(yymmdd) + 発行時刻(HHMM) + 会社ごとの連番(2桁)
+invoice_no_format = "{closing:%y%m%d}{issued:%H%M}{seq:02d}"
+# 出力ファイル名
+file_name_format = "{code}_{name}_請求書_{closing:%Y%m%d}.pdf"
+
+[fee]
+# 支払代行手数料（SB C&S取扱品 以外のサプライヤの明細に課金）
+enabled = true
+rate = 0.01
+# 手数料の端数処理（明細行ごと）: floor / round / ceil
+rounding = "floor"
+# 手数料にかかる税率（元明細が軽減税率8%でも手数料は10%）
+tax_rate = 10
+item_name = "手数料（検収金額の1%)"
+unit = "式"
+# サプライヤ企業名にこの文字列を含む明細は手数料の対象外
+exempt_supplier_keyword = "SB C&S取扱品"
+# 手数料が0円の会社にも「支払代行手数料合計」ページを付けるか
+summary_page_when_zero = false

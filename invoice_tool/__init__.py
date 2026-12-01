@@ -1,0 +1,78 @@
+"""横河G向け 請求書PDF 一括発行ツール。"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import re
+import tomllib
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .billing import (CompanyInvoice, InputError, build_invoices, default_closing_date,
+                      load_companies, payment_due_date, read_order_excel)
+from .pdf_render import RenderContext, render_invoice
+
+ROOT = Path(__file__).resolve().parent.parent
+__all__ = ["generate", "GeneratedInvoice", "InputError", "zip_results", "load_settings"]
+
+
+def load_settings(path: Path | None = None) -> dict:
+    with open(path or ROOT / "config" / "settings.toml", "rb") as f:
+        return tomllib.load(f)
+
+
+@dataclass
+class GeneratedInvoice:
+    invoice: CompanyInvoice
+    invoice_no: str
+    file_name: str
+    pdf: bytes
+    warnings: list[str] = field(default_factory=list)
+
+
+def _safe(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]', "_", name)
+
+
+def generate(excel, closing: dt.date | None = None, created: dt.date | None = None,
+             issued_at: dt.datetime | None = None, settings: dict | None = None,
+             companies_csv: Path | None = None) -> list[GeneratedInvoice]:
+    settings = settings or load_settings()
+    df = read_order_excel(excel)
+    invoices = build_invoices(df, settings)
+    closing = closing or default_closing_date(df)
+    created = created or closing
+    issued_at = issued_at or dt.datetime.now(ZoneInfo("Asia/Tokyo"))
+    due = payment_due_date(closing, settings["billing"]["payment_month_offset"])
+    companies = load_companies(companies_csv or ROOT / "config" / "companies.csv")
+
+    results = []
+    for seq, inv in enumerate(invoices, start=1):
+        warnings = []
+        bank = companies.get(inv.code)
+        if bank is None:
+            warnings.append("companies.csv に未登録の会社です（振込先口座が空欄になります）")
+            bank = {}
+        elif not (bank.get("三菱UFJ_口座番号") and bank.get("みずほ_口座番号")):
+            warnings.append("companies.csv に振込先口座が未設定です")
+        out_of_period = [i for i in inv.items if i.date[:6] != closing.strftime("%Y%m")]
+        if out_of_period:
+            warnings.append(f"締め月以外の検収日の明細が {len(out_of_period)} 件含まれています（請求に含めています）")
+        inv_no = settings["billing"]["invoice_no_format"].format(closing=closing, issued=issued_at, seq=seq)
+        ctx = RenderContext(issuer=settings["issuer"], billing=settings["billing"], fee=settings["fee"],
+                            closing=closing, created=created, payment_due=due, invoice_no=inv_no,
+                            bank=bank, base_dir=ROOT)
+        fname = _safe(settings["billing"]["file_name_format"].format(
+            code=inv.code, name=bank.get("請求先名") or inv.name, closing=closing))
+        results.append(GeneratedInvoice(inv, inv_no, fname, render_invoice(inv, ctx), warnings))
+    return results
+
+
+def zip_results(results: list[GeneratedInvoice]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for r in results:
+            z.writestr(r.file_name, r.pdf)
+    return buf.getvalue()
