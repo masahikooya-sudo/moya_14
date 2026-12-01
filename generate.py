@@ -8,7 +8,8 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from invoice_tool import InputError, generate
+from invoice_tool import InputError, generate, load_settings
+from invoice_tool.crosscheck import crosscheck, report_excel
 
 
 def main():
@@ -17,6 +18,7 @@ def main():
     ap.add_argument("-o", "--out", default="output", help="出力フォルダ（既定: output）")
     ap.add_argument("--closing", help="締め日 YYYY-MM-DD（省略時は最新検収日の月末）")
     ap.add_argument("--created", help="作成日 YYYY-MM-DD（省略時は締め日）")
+    ap.add_argument("--no-check", action="store_true", help="元Excelとの金額照合を省略する")
     a = ap.parse_args()
     d = lambda s: dt.date.fromisoformat(s) if s else None
     try:
@@ -33,6 +35,19 @@ def main():
         for w in r.warnings:
             print(f"    ⚠ {w}")
     print(f"\n{len(results)} 件のPDFを {out.resolve()} に出力しました。")
+    if a.no_check:
+        return
+    print("\n元Excelと出力PDFの金額を照合しています…")
+    check = crosscheck(a.excel, {r.invoice.code: r.pdf for r in results}, load_settings()["fee"])
+    (out / "照合結果.xlsx").write_bytes(report_excel(check))
+    ng = check[check["結果"] != "OK"]
+    if ng.empty:
+        print(f"✅ ダブルチェックOK：{len(check)}項目すべて一致（詳細: {out / '照合結果.xlsx'}）")
+    else:
+        print(f"❌ ダブルチェックNG：{len(ng)}項目が不一致（詳細: {out / '照合結果.xlsx'}）")
+        for _, r in ng.iterrows():
+            print(f"    {r['コード']} {r['チェック項目']}: Excel={r['元Excel(期待値)']} / PDF={r['PDF(印字値)']}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

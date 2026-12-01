@@ -90,6 +90,7 @@ def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None
         ["PDFの構成", "① 請求書（表紙） ② ご請求対象一覧（明細＋手数料明細） ③ 支払代行手数料合計"],
         ["操作方法（Web画面）", "start.bat をダブルクリック、または「python -m streamlit run app.py」→ Excelをアップロード → 結果一覧を確認 → ZIPをダウンロード"],
         ["操作方法（コマンド）", "python generate.py OrderDL_xxx.xlsx -o output [--closing YYYY-MM-DD] [--created YYYY-MM-DD]"],
+        ["ダブルチェック", "PDF作成後に自動で、出力したPDFを読み直して元Excelと照合（明細件数・明細1行ずつの金額・手数料・表紙の請求額/消費税/合計・PDFの有無・全社総額）。結果はOK/NGで表示し、照合結果.xlsx に出力。後から行う場合: python crosscheck.py OrderDL_xxx.xlsx output"],
         ["既存PDFとの照合", "python verify_samples.py OrderDL_xxx.xlsx 既存PDF... （表紙の金額6項目と明細行数を比較）"],
         ["設定ファイル", "config/settings.toml（発行元・計算ルール・文言）、config/companies.csv（会社別の請求先名・振込先口座）"],
         ["仕様書の出力", "python make_spec.py（設定の現在値を反映して出力）、またはWeb画面の「仕様書をダウンロード」"],

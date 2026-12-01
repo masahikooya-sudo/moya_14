@@ -79,3 +79,18 @@ def test_spec_excel():
     assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "5_設定項目", "6_会社マスタ"]
     rules = " ".join(str(c.value) for r in wb["3_計算ルール"].iter_rows() for c in r)
     assert "1%" in rules and "対象無し" in rules
+
+
+def test_crosscheck_ok_and_detects_mismatch():
+    from invoice_tool.crosscheck import crosscheck
+    fee = load_settings()["fee"]
+    res = generate(excel(ROWS))
+    pdfs = {r.invoice.code: r.pdf for r in res}
+    ok = crosscheck(excel(ROWS), pdfs, fee)
+    assert (ok["結果"] == "OK").all()
+    bad_rows = [dict(r) for r in ROWS]
+    bad_rows[2]["検収金額"] = "48401"   # 元Excelを1円変える → PDFと不一致
+    ng = crosscheck(excel(bad_rows), pdfs, fee)
+    assert set(ng[ng["結果"] == "NG"]["コード"]) == {"72526000", "全社"}
+    missing = crosscheck(excel(ROWS), {"72526000": pdfs["72526000"]}, fee)
+    assert "PDFの有無" in set(missing[missing["結果"] == "NG"]["チェック項目"])

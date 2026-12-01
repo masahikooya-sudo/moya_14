@@ -7,8 +7,19 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 
+import io
+
 from invoice_tool import ROOT, InputError, generate, load_settings, zip_results
+from invoice_tool.crosscheck import crosscheck, report_excel
 from invoice_tool.spec import build_spec
+
+
+@st.cache_data(show_spinner=False, max_entries=3)
+def run(data: bytes, closing, created):
+    """PDF作成 → 作成したPDFを読み直して元Excelと照合（同じ入力なら再計算しない）。"""
+    results = generate(io.BytesIO(data), closing=closing, created=created)
+    check = crosscheck(io.BytesIO(data), {r.invoice.code: r.pdf for r in results}, load_settings()["fee"])
+    return results, check
 
 st.set_page_config(page_title="横河G 請求書発行", page_icon="🧾", layout="wide")
 st.title("🧾 横河G 請求書PDF 一括発行")
@@ -28,8 +39,8 @@ created = c2.date_input("作成日（空欄なら締め日）", value=None)
 
 if up:
     try:
-        with st.spinner("PDFを作成しています…"):
-            results = generate(up, closing=closing, created=created)
+        with st.spinner("PDFを作成し、元Excelとの金額照合をしています…（数十秒かかります）"):
+            results, check = run(up.getvalue(), closing, created)
     except InputError as e:
         st.error(f"入力エラー: {e}")
         st.stop()
@@ -46,6 +57,14 @@ if up:
             "注意": " / ".join(r.warnings),
         })
     table = pd.DataFrame(rows)
+    judge = check.groupby("コード")["結果"].apply(lambda x: "✅ OK" if (x == "OK").all() else "❌ NG")
+    table.insert(0, "照合", table["コード"].map(judge))
+    ng = check[check["結果"] != "OK"]
+    if ng.empty:
+        st.success(f"✅ ダブルチェックOK：元Excelと出力PDFの金額がすべて一致しました（{len(check)}項目）")
+    else:
+        st.error(f"❌ ダブルチェックNG：元Excelと出力PDFで {len(ng)} 項目が一致しません。送付前に確認してください。")
+        st.dataframe(ng, hide_index=True, use_container_width=True)
     st.subheader(f"作成結果（{len(results)}社）")
     st.dataframe(table, hide_index=True, use_container_width=True,
                  column_config={k: st.column_config.NumberColumn(format="%,d") for k in
@@ -57,6 +76,11 @@ if up:
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     st.download_button("📦 全社分をZIPでダウンロード", zip_results(results),
                        file_name=f"請求書_{stamp}.zip", mime="application/zip", type="primary")
+    st.download_button("🔍 照合結果（Excel）をダウンロード", report_excel(check),
+                       file_name=f"照合結果_{stamp}.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    with st.expander("照合の詳細（全チェック項目）"):
+        st.dataframe(check, hide_index=True, use_container_width=True)
     with st.expander("会社ごとにダウンロード"):
         for r in results:
             st.download_button(r.file_name, r.pdf, file_name=r.file_name, mime="application/pdf",
