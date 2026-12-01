@@ -1,0 +1,173 @@
+"""システム仕様書（Excel）の出力。
+
+設定ファイル（config/settings.toml）と会社マスタ（config/companies.csv）の現在値を読み込んで
+仕様書を作るため、設定を変えた後に出力し直せば仕様書も最新になる。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+from .billing import REQUIRED_COLUMNS, load_companies
+
+FONT = "Meiryo UI"
+HEAD_FILL = PatternFill("solid", fgColor="1F3864")
+SUB_FILL = PatternFill("solid", fgColor="D9E1F2")
+WARN_FILL = PatternFill("solid", fgColor="FFF2CC")
+THIN = Side(style="thin", color="A6A6A6")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+WRAP = Alignment(wrap_text=True, vertical="top")
+
+INPUT_COLUMN_USE = {
+    "バイヤ企業コード": "請求先の単位（1コード = 1請求書）。表紙の販社コード（5桁 - 3桁）",
+    "バイヤ企業名": "表紙の宛名（会社マスタに請求先名があればそちらを優先）、手数料合計ページの企業名",
+    "案件番号": "明細一覧の「注文番号」。並び順の第2キー",
+    "明細番号": "明細一覧の「行番号」。並び順の第3キー",
+    "検収単価": "明細一覧の「単価（円）」。整数であること",
+    "検収数量": "明細一覧の「検収数量」。整数であること",
+    "検収金額": "明細一覧の「金額（円）」、請求額・手数料計算の基準",
+    "消費税率": "10 / 8 / 0 のいずれか。税率別の請求額・消費税に集計",
+    "メーカー品番": "明細一覧の「メーカー品番」",
+    "品名": "明細一覧の「品名」（長い場合は折り返して全文表示）",
+    "単位": "明細一覧の「単位」",
+    "検収日": "明細一覧の「検収日」(yyyymmdd)。並び順の第1キー。締め日の自動判定に使用",
+    "サプライヤ企業名": "「SB C&S取扱品」を含まない場合に支払代行手数料の対象",
+}
+
+
+def _sheet(wb: Workbook, title: str, headers: list[str], rows: list[list], widths: list[int],
+           note: str | None = None):
+    ws = wb.create_sheet(title)
+    r0 = 1
+    ws.cell(1, 1, title).font = Font(name=FONT, size=14, bold=True)
+    r0 = 2
+    if note:
+        ws.cell(2, 1, note).font = Font(name=FONT, size=9, color="595959")
+        r0 = 3
+    r0 += 1
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(r0, c, h)
+        cell.font = Font(name=FONT, bold=True, color="FFFFFF")
+        cell.fill = HEAD_FILL
+        cell.border = BORDER
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    for i, row in enumerate(rows, r0 + 1):
+        warn = bool(row and isinstance(row[-1], str) and row[-1].startswith("⚠"))
+        for c, v in enumerate(row, 1):
+            cell = ws.cell(i, c, v)
+            cell.font = Font(name=FONT, size=10)
+            cell.border = BORDER
+            cell.alignment = WRAP
+            if warn:
+                cell.fill = WARN_FILL
+    for c, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+    ws.freeze_panes = ws.cell(r0 + 1, 1)
+    ws.sheet_view.showGridLines = False
+    return ws
+
+
+def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None = None) -> bytes:
+    version_date = version_date or dt.date.today()
+    iss, bil, fee = settings["issuer"], settings["billing"], settings["fee"]
+    pct = f"{fee['rate'] * 100:g}%"
+    rnd = {"floor": "円未満切り捨て", "round": "円未満四捨五入", "ceil": "円未満切り上げ"}
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    # 1. 概要
+    _sheet(wb, "1_概要", ["項目", "内容"], [
+        ["システム名", "横河G 請求書PDF 一括発行ツール"],
+        ["目的", "パーチェスワンの検収データ（Excel）から、バイヤ企業（横河G各社）ごとの請求書PDFを一括作成する"],
+        ["発行元", f"{iss['name']} {iss['department']}"],
+        ["入力", "OrderDL_*.xlsx（パーチェスワンの検収データダウンロード。1シート目・1行目が見出し）"],
+        ["出力", "バイヤ企業コードごとの請求書PDF（A4横）。Web画面では全社分をZIPで一括ダウンロード可能"],
+        ["PDFの構成", "① 請求書（表紙） ② ご請求対象一覧（明細＋手数料明細） ③ 支払代行手数料合計"],
+        ["操作方法（Web画面）", "start.bat をダブルクリック、または「python -m streamlit run app.py」→ Excelをアップロード → 結果一覧を確認 → ZIPをダウンロード"],
+        ["操作方法（コマンド）", "python generate.py OrderDL_xxx.xlsx -o output [--closing YYYY-MM-DD] [--created YYYY-MM-DD]"],
+        ["既存PDFとの照合", "python verify_samples.py OrderDL_xxx.xlsx 既存PDF... （表紙の金額6項目と明細行数を比較）"],
+        ["設定ファイル", "config/settings.toml（発行元・計算ルール・文言）、config/companies.csv（会社別の請求先名・振込先口座）"],
+        ["仕様書の出力", "python make_spec.py（設定の現在値を反映して出力）、またはWeb画面の「仕様書をダウンロード」"],
+        ["仕様書出力日", version_date.strftime("%Y/%m/%d")],
+    ], [24, 100])
+
+    # 2. 入力項目
+    _sheet(wb, "2_入力項目", ["No", "列名（Excel見出し）", "必須", "用途"],
+           [[i, c, "○", INPUT_COLUMN_USE.get(c, "")] for i, c in enumerate(REQUIRED_COLUMNS, 1)]
+           + [[len(REQUIRED_COLUMNS) + 1, "上記以外の列", "－", "使用しない（あっても無視）"]],
+           [6, 26, 8, 90],
+           note="見出し名で列を特定するため、列の順番が変わっても動作します。必須列が無い場合はエラーになります。")
+
+    # 3. 計算ルール
+    _sheet(wb, "3_計算ルール", ["No", "項目", "ルール", "設定キー"], [
+        [1, "請求単位", "Excelの全行をバイヤ企業コードごとに集計し、1社1請求書とする", "－"],
+        [2, "請求対象期間", "Excelに含まれる行はすべて請求に含める（締め月より前の検収日の行も含む）。締め月以外の行がある場合は画面に注意を表示", "－"],
+        [3, "支払代行手数料の対象", f"サプライヤ企業名に「{fee['exempt_supplier_keyword']}」を含まない明細（例: アマゾン、ミスミ、宮野商工）", "fee.exempt_supplier_keyword"],
+        [4, "支払代行手数料の金額", f"明細1行ごとに 検収金額 × {pct}、{rnd[fee['rounding']]}", "fee.rate / fee.rounding"],
+        [5, "手数料の税率", f"元明細の税率（8%・0%を含む）に関係なく {fee['tax_rate']}%", "fee.tax_rate"],
+        [6, "手数料の明細表記", f"品名「{fee['item_name']}」、メーカー品番「-」、単価＝金額＝手数料、数量 1、単位「{fee['unit']}」", "fee.item_name / fee.unit"],
+        [7, "請求額（10%）", "税率10%の明細合計 ＋ 支払代行手数料合計", "－"],
+        [8, "請求額（8%）", "税率8%（軽減税率）の明細合計", "－"],
+        [9, "請求額（0%）", "税率0%（非課税）の明細合計", "－"],
+        [10, "消費税", f"税率ごとの請求額 × 税率、{rnd[bil['tax_rounding']]}（明細ごとではなく税率ごとに1回計算）", "billing.tax_rounding"],
+        [11, "合計請求額（税込）", "請求額(10%)＋請求額(8%)＋請求額(0%)＋消費税(10%)＋消費税(8%)", "－"],
+        [12, "明細一覧の並び順", "商品明細を 検収日→注文番号→行番号 の昇順。その後ろに手数料行を同じ順で並べる", "－"],
+        [13, "合計金額（税抜き）", "明細一覧の最終ページに、商品明細＋手数料の合計を表示（＝請求額の合計）", "－"],
+        [14, "締め日", "既定は最も新しい検収日の月末。画面・コマンドで変更可", "－"],
+        [15, "作成日", "既定は締め日。画面・コマンドで変更可", "－"],
+        [16, "お支払予定日", f"締め日の {bil['payment_month_offset']} か月後の月末", "billing.payment_month_offset"],
+        [17, "請求書番号", f"書式「{bil['invoice_no_format']}」= 締め日(yymmdd)＋発行時刻(HHMM, 日本時間)＋会社コード順の連番(2桁)", "billing.invoice_no_format"],
+        [18, "出力ファイル名", f"書式「{bil['file_name_format']}」。ファイル名に使えない文字は「_」に置換", "billing.file_name_format"],
+        [19, "手数料の対象が無い会社", f"支払代行手数料合計ページに見出しのみ表示し、その下に「{fee.get('none_text', '対象無し')}」と表示", "fee.none_text"],
+        [20, "入力チェック", "必須列の欠落、単価・数量・金額の非数値／小数、税率が10・8・0以外、日付として読めない検収日はエラーとして発行を中止", "－"],
+    ], [6, 22, 90, 28])
+
+    # 4. 帳票レイアウト
+    _sheet(wb, "4_帳票レイアウト", ["ページ", "表示項目", "内容・データ元"], [
+        ["① 請求書（表紙）", "販社コード", "バイヤ企業コード（例: 72526000 → 72526 - 000）"],
+        ["", "宛名", "会社マスタの請求先名（未登録時はExcelのバイヤ企業名）＋「御中」"],
+        ["", "請求額（10%/8%/0%）・消費税（10%/8%）・合計請求額(税込)", "計算ルール No.7〜11"],
+        ["", "作成日", "計算ルール No.15"],
+        ["", "発行元情報", f"{iss['name']} / {iss['address1']} {iss['address2']} / {iss['department']} / 担当営業 {iss['sales_rep']} / TEL {iss['tel']} / FAX {iss['fax']} / 登録番号 {iss['registration_no']}"],
+        ["", "印影", f"角印 {iss.get('seal_image', '')}、担当印 {iss.get('stamp_image', '')}（画像が無い場合は印影なし）"],
+        ["", "請求書番号", "計算ルール No.17"],
+        ["", "明細行", f"税率ごとに1行（金額0の税率は省略）。日付=締め日(yymmdd)、商品名「{bil['summary_item_name']}」、数量1、税区分 10/08/00、摘要「{bil['summary_note']}」"],
+        ["", "フッター", "頁、発行元名、請求書番号、お支払予定日、お振込先銀行（三菱UFJ銀行・みずほ銀行の支店・口座番号＝会社マスタ）"],
+        ["② ご請求対象一覧", "列", "検収日 / 注文番号 / 行番号 / 品名 / メーカー品番 / 単価（円） / 検収数量 / 単位 / 金額（円） / 税率"],
+        ["", "行", "商品明細 → 手数料明細（計算ルール No.12）。品名・メーカー品番は折り返して全文表示"],
+        ["", "最終行", "合計金額（税抜き）円"],
+        ["", "ページ番号", "「n / N ページ」（この一覧の中での通し番号）"],
+        ["③ 支払代行手数料合計", "列", "検収日（＝締め日 yyyymmdd） / 企業名 / 合計金額（税抜き）円"],
+        ["", "手数料が無い場合", "計算ルール No.19"],
+        ["共通", "用紙・フォント", "A4横。日本語TrueTypeフォント（IPAゴシック／MSゴシック／メイリオ等）を自動検出して埋め込み"],
+    ], [22, 34, 90])
+
+    # 5. 設定項目
+    desc = {
+        "issuer": "発行元情報", "billing": "請求書の共通設定", "fee": "支払代行手数料",
+    }
+    rows = []
+    for sec, vals in settings.items():
+        for k, v in vals.items():
+            rows.append([f"[{sec}]", k, str(v), desc.get(sec, "")])
+    _sheet(wb, "5_設定項目", ["セクション", "キー", "現在値", "区分"], rows, [14, 30, 60, 20],
+           note="config/settings.toml の現在値です。値を変更すると次回の発行から反映されます。")
+
+    # 6. 会社マスタ
+    comp = load_companies(companies_csv)
+    cols = ["バイヤ企業コード", "請求先名", "三菱UFJ_支店", "三菱UFJ_口座番号", "みずほ_支店", "みずほ_口座番号"]
+    rows = []
+    for code, r in sorted(comp.items()):
+        ok = r.get("三菱UFJ_口座番号") and r.get("みずほ_口座番号")
+        rows.append([r.get(c, "") for c in cols] + ["設定済" if ok else "⚠ 振込先口座が未設定"])
+    _sheet(wb, "6_会社マスタ", cols + ["状態"], rows, [16, 36, 18, 16, 16, 16, 22],
+           note="config/companies.csv の現在値です。未設定の会社は請求書の口座欄が空欄になります（黄色の行）。")
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

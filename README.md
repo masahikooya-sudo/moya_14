@@ -60,6 +60,16 @@ python verify_samples.py OrderDL_xxx.xlsx 既存の請求書PDF...
 
 表紙の金額6項目と明細行数を会社ごとに比較し、OK/NG を表示します。
 
+## 仕様書（Excel）の出力
+
+```bash
+python make_spec.py
+```
+
+`仕様書_請求書発行ツール.xlsx` を出力します（Web画面の左メニュー「仕様書をダウンロード」からも可）。
+概要・入力項目・計算ルール・帳票レイアウト・設定項目・会社マスタの6シート構成で、
+`config/settings.toml` と `config/companies.csv` の現在値が反映されます。
+
 ## テスト
 
 ```bash

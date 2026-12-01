@@ -69,3 +69,13 @@ def test_fee_summary_shows_none_when_no_fee():
     pages = PdfReader(io.BytesIO(res[0].pdf)).pages
     last = pages[-1].extract_text()
     assert "支払代行手数料合計" in last and "対象無し" in last
+
+
+def test_spec_excel():
+    from openpyxl import load_workbook
+    from invoice_tool import ROOT
+    from invoice_tool.spec import build_spec
+    wb = load_workbook(io.BytesIO(build_spec(load_settings(), ROOT / "config" / "companies.csv")))
+    assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "5_設定項目", "6_会社マスタ"]
+    rules = " ".join(str(c.value) for r in wb["3_計算ルール"].iter_rows() for c in r)
+    assert "1%" in rules and "対象無し" in rules

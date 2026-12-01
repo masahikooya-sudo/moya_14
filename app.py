@@ -7,11 +7,19 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 
-from invoice_tool import InputError, generate, zip_results
+from invoice_tool import ROOT, InputError, generate, load_settings, zip_results
+from invoice_tool.spec import build_spec
 
 st.set_page_config(page_title="横河G 請求書発行", page_icon="🧾", layout="wide")
 st.title("🧾 横河G 請求書PDF 一括発行")
 st.caption("OrderDL_*.xlsx をアップロードすると、バイヤ企業ごとの請求書PDFを作成します。")
+with st.sidebar:
+    st.subheader("ドキュメント")
+    st.download_button("📘 仕様書をダウンロード（Excel）",
+                       build_spec(load_settings(), ROOT / "config" / "companies.csv"),
+                       file_name=f"仕様書_請求書発行ツール_{dt.date.today():%Y%m%d}.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    st.caption("設定ファイルの現在値を反映した仕様書を出力します。")
 
 up = st.file_uploader("検収データ（Excel）", type=["xlsx"])
 c1, c2 = st.columns(2)
