@@ -321,11 +321,15 @@ def _draw_fee_summary(p: _Pdf, inv: CompanyInvoice, ctx: RenderContext):
         p.rect(xs[i], D_TOP, xs[i + 1] - xs[i], 12, fill=black, stroke=False)
         p.text(xs[i] + 2, D_TOP + 9, h, 7.5, color=white)
     y = D_TOP + 12
-    for i in range(3):
-        p.rect(xs[i], y, xs[i + 1] - xs[i], 11, lw=0.4)
-    p.text(xs[0] + 2, y + 8.5, ctx.closing.strftime("%Y%m%d"), D_SIZE)
-    p.text(xs[1] + 2, y + 8.5, inv.name, D_SIZE)
-    p.text(xs[3] - 2, y + 8.5, num(inv.fee_total), D_SIZE, "right")
+    if not inv.fees:
+        # 手数料の対象明細が無い会社は「対象無し」と表示する
+        p.text(xs[0], y + 20, ctx.fee.get("none_text", "対象無し"), 8)
+    else:
+        for i in range(3):
+            p.rect(xs[i], y, xs[i + 1] - xs[i], 11, lw=0.4)
+        p.text(xs[0] + 2, y + 8.5, ctx.closing.strftime("%Y%m%d"), D_SIZE)
+        p.text(xs[1] + 2, y + 8.5, inv.name, D_SIZE)
+        p.text(xs[3] - 2, y + 8.5, num(inv.fee_total), D_SIZE, "right")
     p.text(PAGE_W / 2, 572, "1 / 1 ページ", 7, "center")
     p.c.showPage()
 
@@ -337,7 +341,6 @@ def render_invoice(inv: CompanyInvoice, ctx: RenderContext) -> bytes:
     p.c.setAuthor(ctx.issuer["name"])
     _draw_cover(p, inv, ctx)
     _draw_details(p, inv)
-    if inv.fees or ctx.fee.get("summary_page_when_zero"):
-        _draw_fee_summary(p, inv, ctx)
+    _draw_fee_summary(p, inv, ctx)
     p.c.save()
     return buf.getvalue()

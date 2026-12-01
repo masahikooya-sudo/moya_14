@@ -62,3 +62,10 @@ def test_generate_pdf():
     assert "請求書" in text and "支払代行手数料合計" in text
     assert "¥60,384" in text  # 合計請求額(税込) = 税抜 55,083 + 消費税 4,876 + 425
     assert any("締め月以外" in w for w in p.warnings)
+
+
+def test_fee_summary_shows_none_when_no_fee():
+    res = generate(excel([row("72516000", "PYKG1", "001-01", 1000, 1, 10, SB)]))
+    pages = PdfReader(io.BytesIO(res[0].pdf)).pages
+    last = pages[-1].extract_text()
+    assert "支払代行手数料合計" in last and "対象無し" in last

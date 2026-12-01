@@ -40,5 +40,5 @@ item_name = "手数料（検収金額の1%)"
 unit = "式"
 # サプライヤ企業名にこの文字列を含む明細は手数料の対象外
 exempt_supplier_keyword = "SB C&S取扱品"
-# 手数料が0円の会社にも「支払代行手数料合計」ページを付けるか
-summary_page_when_zero = false
+# 手数料の対象明細が無い会社の「支払代行手数料合計」ページに表示する文言
+none_text = "対象無し"
