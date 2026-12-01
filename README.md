@@ -22,8 +22,10 @@ pip install -r requirements.txt
 
 ### Web画面で使う（おすすめ）
 
+Windows では `start.bat` をダブルクリックするだけで起動します（初回はライブラリも自動でインストール）。
+
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
 ブラウザで Excel をアップロード → 会社別の金額一覧を確認 → 「全社分をZIPでダウンロード」。
