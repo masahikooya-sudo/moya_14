@@ -86,14 +86,18 @@ def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None
         ["目的", "パーチェスワンの検収データ（Excel）から、バイヤ企業（横河G各社）ごとの請求書PDFを一括作成する"],
         ["発行元", f"{iss['name']} {iss['department']}"],
         ["入力", "OrderDL_*.xlsx（パーチェスワンの検収データダウンロード。1シート目・1行目が見出し）"],
-        ["出力", "バイヤ企業コードごとの請求書PDF（A4横）。Web画面では全社分をZIPで一括ダウンロード可能"],
+        ["出力", "バイヤ企業コードごとの請求書PDF（A4横、全社分ZIPで一括ダウンロード可）、照合結果.xlsx（ダブルチェック結果）"],
         ["PDFの構成", "① 請求書（表紙） ② ご請求対象一覧（明細＋手数料明細） ③ 支払代行手数料合計"],
-        ["操作方法（Web画面）", "start.bat をダブルクリック、または「python -m streamlit run app.py」→ Excelをアップロード → 結果一覧を確認 → ZIPをダウンロード"],
-        ["操作方法（コマンド）", "python generate.py OrderDL_xxx.xlsx -o output [--closing YYYY-MM-DD] [--created YYYY-MM-DD]"],
-        ["ダブルチェック", "PDF作成後に自動で、出力したPDFを読み直して元Excelと照合（明細件数・明細1行ずつの金額・手数料・表紙の請求額/消費税/合計・PDFの有無・全社総額）。結果はOK/NGで表示し、照合結果.xlsx に出力。後から行う場合: python crosscheck.py OrderDL_xxx.xlsx output"],
-        ["既存PDFとの照合", "python verify_samples.py OrderDL_xxx.xlsx 既存PDF... （表紙の金額6項目と明細行数を比較）"],
+        ["動作環境", "Windows / Mac / Linux、Python 3.11以上。必要ライブラリは requirements.txt（start.bat 起動時に自動インストール）"],
+        ["処理の流れ", "① Excelアップロード → ② 入力チェック → ③ 会社別に集計・PDF作成 → ④ 出力PDFを読み直して元Excelと照合（ダブルチェック） → ⑤ 結果確認・ダウンロード"],
+        ["操作方法（Web画面）", "start.bat をダブルクリック、または「python -m streamlit run app.py」→ Excelをアップロード → ダブルチェックのOK/NGと結果一覧を確認 → ZIP・照合結果をダウンロード"],
+        ["操作方法（コマンド）", "python generate.py OrderDL_xxx.xlsx -o output [--closing YYYY-MM-DD] [--created YYYY-MM-DD]（PDFと照合結果.xlsxを出力。NG時は終了コード1）"],
+        ["ダブルチェック", "詳細は「5_ダブルチェック」シート。PDF作成後に自動で、出力したPDFを読み直して元Excelと照合（明細件数・明細1行ずつの金額・手数料・表紙の請求額/消費税/合計・PDFの有無・全社総額）。結果はOK/NGで表示し、照合結果.xlsx に出力。後から行う場合: python crosscheck.py OrderDL_xxx.xlsx output"],
+        ["既存システムPDFとの照合（並行稼働時）", "python verify_samples.py OrderDL_xxx.xlsx 既存PDF... （表紙の金額6項目と明細行数を比較）"],
         ["設定ファイル", "config/settings.toml（発行元・計算ルール・文言）、config/companies.csv（会社別の請求先名・振込先口座）"],
         ["仕様書の出力", "python make_spec.py（設定の現在値を反映して出力）、またはWeb画面の「仕様書をダウンロード」"],
+        ["検証実績", "2026年11月締めデータ（3,122行・10社）で、既存システム出力PDF 5社分（横河電機・横河エコサイクルソリューションズ・アムニモ・横河パイオニックス・横河デジタル）と表紙金額・明細行数が一致。手数料なしの「対象無し」表示は既存PDF（横河電機健康保険組合 2026/10/01）と同形式"],
+        ["未確定事項", "① 会社マスタの振込先口座が未設定の会社（7_会社マスタの黄色行） ② 請求書番号の採番ルール（現在は仮ルール） ③ 出力ファイル名の命名ルール（現在は仮ルール）"],
         ["仕様書出力日", version_date.strftime("%Y/%m/%d")],
     ], [24, 100])
 
@@ -148,7 +152,27 @@ def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None
         ["共通", "用紙・フォント", "A4横。日本語TrueTypeフォント（IPAゴシック／MSゴシック／メイリオ等）を自動検出して埋め込み"],
     ], [22, 34, 90])
 
-    # 5. 設定項目
+    # 5. ダブルチェック
+    _sheet(wb, "5_ダブルチェック", ["No", "対象", "チェック項目", "元Excel側（期待値）", "PDF側（印字値）"], [
+        [1, "会社ごと", "PDFの有無", "Excelにあるバイヤ企業コード", "出力PDF（ファイル名先頭8桁で対応付け）"],
+        [2, "会社ごと", "明細件数", "Excelの行数", "ご請求対象一覧の商品明細行数"],
+        [3, "会社ごと", "明細金額合計", "検収金額の合計", "商品明細の金額（円）の合計"],
+        [4, "会社ごと", "明細1行ずつの一致", "（案件番号, 明細番号, 検収金額）の組", "（注文番号, 行番号, 金額）の組"],
+        [5, "会社ごと", "手数料件数", "手数料対象の明細数", "手数料行の数"],
+        [6, "会社ごと", "手数料合計（明細一覧）", f"対象明細の 検収金額×{pct}（{rnd[fee['rounding']]}）の合計", "手数料行の金額合計"],
+        [7, "会社ごと", "手数料合計（支払代行手数料合計ページ）", "同上", "支払代行手数料合計ページの金額"],
+        [8, "会社ごと", "「対象無し」表示", "手数料対象が0件", "支払代行手数料合計ページに「対象無し」"],
+        [9, "会社ごと", "明細一覧の合計金額（税抜き）", "明細金額合計＋手数料合計", "一覧最終行の合計金額"],
+        [10, "会社ごと", "表紙 請求額(10%/8%/0%)", "税率別合計（10%は手数料込み）", "表紙の請求額欄"],
+        [11, "会社ごと", "表紙 消費税(10%/8%)", "税率別請求額×税率（切り捨て）", "表紙の消費税欄"],
+        [12, "会社ごと", "表紙 合計請求額(税込)", "請求額＋消費税", "表紙の合計請求額欄"],
+        [13, "会社ごと", "表紙と一覧の整合", "表紙の請求額(10%+8%+0%)", "明細一覧の合計金額（税抜き）"],
+        [14, "全社", "総額の一致", "Excel全行の検収金額合計", "全PDFの明細金額合計"],
+    ], [6, 10, 34, 40, 40],
+           note=("PDF作成後に自動実行。照合値は作成処理とは別のコードで元Excelから計算し、PDFに印字された数字を読み取って比較する。"
+                 "結果は画面にOK/NG表示し、照合結果.xlsx（サマリー／チェック明細）に出力。NGがある場合は送付前に確認すること。"))
+
+    # 6. 設定項目
     desc = {
         "issuer": "発行元情報", "billing": "請求書の共通設定", "fee": "支払代行手数料",
     }
@@ -156,7 +180,7 @@ def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None
     for sec, vals in settings.items():
         for k, v in vals.items():
             rows.append([f"[{sec}]", k, str(v), desc.get(sec, "")])
-    _sheet(wb, "5_設定項目", ["セクション", "キー", "現在値", "区分"], rows, [14, 30, 60, 20],
+    _sheet(wb, "6_設定項目", ["セクション", "キー", "現在値", "区分"], rows, [14, 30, 60, 20],
            note="config/settings.toml の現在値です。値を変更すると次回の発行から反映されます。")
 
     # 6. 会社マスタ
@@ -166,7 +190,7 @@ def build_spec(settings: dict, companies_csv: Path, version_date: dt.date | None
     for code, r in sorted(comp.items()):
         ok = r.get("三菱UFJ_口座番号") and r.get("みずほ_口座番号")
         rows.append([r.get(c, "") for c in cols] + ["設定済" if ok else "⚠ 振込先口座が未設定"])
-    _sheet(wb, "6_会社マスタ", cols + ["状態"], rows, [16, 36, 18, 16, 16, 16, 22],
+    _sheet(wb, "7_会社マスタ", cols + ["状態"], rows, [16, 36, 18, 16, 16, 16, 22],
            note="config/companies.csv の現在値です。未設定の会社は請求書の口座欄が空欄になります（黄色の行）。")
 
     buf = io.BytesIO()

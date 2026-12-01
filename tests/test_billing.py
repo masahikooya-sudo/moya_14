@@ -76,7 +76,7 @@ def test_spec_excel():
     from invoice_tool import ROOT
     from invoice_tool.spec import build_spec
     wb = load_workbook(io.BytesIO(build_spec(load_settings(), ROOT / "config" / "companies.csv")))
-    assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "5_設定項目", "6_会社マスタ"]
+    assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "5_ダブルチェック", "6_設定項目", "7_会社マスタ"]
     rules = " ".join(str(c.value) for r in wb["3_計算ルール"].iter_rows() for c in r)
     assert "1%" in rules and "対象無し" in rules
 
