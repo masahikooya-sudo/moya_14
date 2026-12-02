@@ -94,3 +94,16 @@ def test_crosscheck_ok_and_detects_mismatch():
     assert set(ng[ng["結果"] == "NG"]["コード"]) == {"72526000", "全社"}
     missing = crosscheck(excel(ROWS), {"72526000": pdfs["72526000"]}, fee)
     assert "PDFの有無" in set(missing[missing["結果"] == "NG"]["チェック項目"])
+
+
+def test_covers_pdf_for_seal_application():
+    from invoice_tool import covers_pdf, covers_file_name
+    from invoice_tool.crosscheck import check_covers
+    res = generate(excel(ROWS))
+    covers = covers_pdf(res)
+    pages = PdfReader(io.BytesIO(covers)).pages
+    assert len(pages) == 2                                   # 1社1ページ（表紙のみ）
+    text = "".join(p.extract_text() for p in pages)
+    assert "ご請求対象一覧" not in text and "支払代行手数料合計" not in text
+    assert all(r["結果"] == "OK" for r in check_covers(covers, {r.invoice.code: r.pdf for r in res}))
+    assert covers_file_name(res).startswith("押印申請用_請求書一括_")

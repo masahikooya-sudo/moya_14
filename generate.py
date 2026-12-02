@@ -8,8 +8,10 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from invoice_tool import InputError, generate, load_settings
-from invoice_tool.crosscheck import crosscheck, report_excel
+from invoice_tool import InputError, covers_file_name, covers_pdf, generate, load_settings
+import pandas as pd
+
+from invoice_tool.crosscheck import check_covers, crosscheck, report_excel
 
 
 def main():
@@ -34,11 +36,16 @@ def main():
         print(f"{inv.code:<9}{inv.name:<24}{inv.subtotal:>12,}{inv.fee_total:>9,}{inv.grand_total:>13,}  {r.invoice_no}")
         for w in r.warnings:
             print(f"    ⚠ {w}")
+    covers = covers_pdf(results)
+    (out / covers_file_name(results)).write_bytes(covers)
     print(f"\n{len(results)} 件のPDFを {out.resolve()} に出力しました。")
+    print(f"押印申請用の一括PDF（表紙のみ {len(results)} ページ）: {covers_file_name(results)}")
     if a.no_check:
         return
     print("\n元Excelと出力PDFの金額を照合しています…")
-    check = crosscheck(a.excel, {r.invoice.code: r.pdf for r in results}, load_settings()["fee"])
+    pdfs = {r.invoice.code: r.pdf for r in results}
+    check = crosscheck(a.excel, pdfs, load_settings()["fee"])
+    check = pd.concat([check, pd.DataFrame(check_covers(covers, pdfs))], ignore_index=True)
     (out / "照合結果.xlsx").write_bytes(report_excel(check))
     ng = check[check["結果"] != "OK"]
     if ng.empty:

@@ -15,7 +15,7 @@ from .billing import (CompanyInvoice, InputError, build_invoices, default_closin
 from .pdf_render import RenderContext, render_invoice
 
 ROOT = Path(__file__).resolve().parent.parent
-__all__ = ["generate", "GeneratedInvoice", "InputError", "zip_results", "load_settings"]
+__all__ = ["generate", "GeneratedInvoice", "InputError", "zip_results", "load_settings", "covers_pdf", "covers_file_name"]
 
 
 def load_settings(path: Path | None = None) -> dict:
@@ -76,3 +76,24 @@ def zip_results(results: list[GeneratedInvoice]) -> bytes:
         for r in results:
             z.writestr(r.file_name, r.pdf)
     return buf.getvalue()
+
+
+def covers_pdf(results: list[GeneratedInvoice]) -> bytes:
+    """押印申請用: 全社分の請求書（表紙1ページ目のみ）を1つのPDFにまとめる。
+
+    各社の請求書PDFの1ページ目をそのまま取り出すので、送付するPDFの表紙と完全に同じ内容になる
+    （ご請求対象一覧・支払代行手数料合計は含めない）。並びは会社コード順。
+    """
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    for r in sorted(results, key=lambda r: r.invoice.code):
+        w.add_page(PdfReader(io.BytesIO(r.pdf)).pages[0])
+        w.add_outline_item(f"{r.invoice.code} {r.invoice.name}", len(w.pages) - 1)
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue()
+
+
+def covers_file_name(results: list[GeneratedInvoice], settings: dict | None = None) -> str:
+    closing = re.search(r"(\d{8})\.pdf$", results[0].file_name) if results else None
+    return f"押印申請用_請求書一括_{closing.group(1) if closing else ''}.pdf"

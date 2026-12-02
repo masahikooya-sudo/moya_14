@@ -9,8 +9,8 @@ import streamlit as st
 
 import io
 
-from invoice_tool import ROOT, InputError, generate, load_settings, zip_results
-from invoice_tool.crosscheck import crosscheck, report_excel
+from invoice_tool import ROOT, InputError, covers_file_name, covers_pdf, generate, load_settings, zip_results
+from invoice_tool.crosscheck import check_covers, crosscheck, report_excel
 from invoice_tool.spec import build_spec
 
 
@@ -18,8 +18,11 @@ from invoice_tool.spec import build_spec
 def run(data: bytes, closing, created):
     """PDF作成 → 作成したPDFを読み直して元Excelと照合（同じ入力なら再計算しない）。"""
     results = generate(io.BytesIO(data), closing=closing, created=created)
-    check = crosscheck(io.BytesIO(data), {r.invoice.code: r.pdf for r in results}, load_settings()["fee"])
-    return results, check
+    pdfs = {r.invoice.code: r.pdf for r in results}
+    check = crosscheck(io.BytesIO(data), pdfs, load_settings()["fee"])
+    covers = covers_pdf(results)
+    check = pd.concat([check, pd.DataFrame(check_covers(covers, pdfs))], ignore_index=True)
+    return results, check, covers
 
 st.set_page_config(page_title="横河G 請求書発行", page_icon="🧾", layout="wide")
 st.title("🧾 横河G 請求書PDF 一括発行")
@@ -40,7 +43,7 @@ created = c2.date_input("作成日（空欄なら締め日）", value=None)
 if up:
     try:
         with st.spinner("PDFを作成し、元Excelとの金額照合をしています…（数十秒かかります）"):
-            results, check = run(up.getvalue(), closing, created)
+            results, check, covers = run(up.getvalue(), closing, created)
     except InputError as e:
         st.error(f"入力エラー: {e}")
         st.stop()
@@ -76,6 +79,8 @@ if up:
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     st.download_button("📦 全社分をZIPでダウンロード", zip_results(results),
                        file_name=f"請求書_{stamp}.zip", mime="application/zip", type="primary")
+    st.download_button(f"🖋 押印申請用：全社分の請求書（表紙のみ・{len(results)}ページ）を一括PDFでダウンロード",
+                       covers, file_name=covers_file_name(results), mime="application/pdf")
     st.download_button("🔍 照合結果（Excel）をダウンロード", report_excel(check),
                        file_name=f"照合結果_{stamp}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

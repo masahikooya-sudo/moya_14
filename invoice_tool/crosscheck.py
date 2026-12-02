@@ -168,3 +168,21 @@ def report_excel(result: pd.DataFrame) -> bytes:
                     if isinstance(c.value, int) and c.row > 1:
                         c.number_format = "#,##0"
     return buf.getvalue()
+
+
+def check_covers(covers: bytes, pdfs: dict[str, bytes]) -> list[dict]:
+    """押印申請用の一括PDFが、各社請求書の表紙と同じ内容・同じ順番で全社分そろっているか確認する。"""
+    with pdfplumber.open(io.BytesIO(covers)) as pdf:
+        pages = [p.extract_text() or "" for p in pdf.pages]
+    codes = sorted(pdfs)
+    rows = [{"コード": "押印申請用", "会社名": "一括PDF", "チェック項目": "ページ数（＝会社数）",
+             "元Excel(期待値)": len(codes), "PDF(印字値)": len(pages),
+             "結果": "OK" if len(pages) == len(codes) else "NG"}]
+    for code, text in zip(codes, pages):
+        with pdfplumber.open(io.BytesIO(pdfs[code])) as pdf:
+            original = pdf.pages[0].extract_text() or ""
+        disp = f"{code[:5]} - {code[5:]}"
+        rows.append({"コード": "押印申請用", "会社名": code, "チェック項目": "表紙が各社請求書の表紙と同一",
+                     "元Excel(期待値)": "同一", "PDF(印字値)": "同一" if text == original and disp in text else "相違",
+                     "結果": "OK" if text == original and disp in text else "NG"})
+    return rows
