@@ -42,3 +42,27 @@ unit = "式"
 exempt_supplier_keyword = "SB C&S取扱品"
 # 手数料の対象明細が無い会社の「支払代行手数料合計」ページに表示する文言
 none_text = "対象無し"
+
+[font]
+# PDFのフォント。上から順に探し、最初に見つかったものを使う（フォントはPDFに埋め込まれる）。
+# index は .ttc 内の番号（msmincho.ttc: 0 = MS 明朝 / 1 = MS P明朝）。
+# Windows 以外で MS 明朝を使う場合は、msmincho.ttc を fonts フォルダに置く。
+[[font.candidates]]
+path = "%WINDIR%/Fonts/msmincho.ttc"
+index = 0
+label = "MS 明朝"
+
+[[font.candidates]]
+path = "C:/Windows/Fonts/msmincho.ttc"
+index = 0
+label = "MS 明朝"
+
+[[font.candidates]]
+path = "fonts/msmincho.ttc"
+index = 0
+label = "MS 明朝"
+
+[[font.candidates]]
+path = "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf"
+index = 0
+label = "IPA明朝（代替）"

@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .billing import (CompanyInvoice, InputError, build_invoices, default_closing_date,
                       load_companies, payment_due_date, read_order_excel)
+from . import pdf_render
 from .pdf_render import RenderContext, render_invoice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +48,10 @@ def generate(excel, closing: dt.date | None = None, created: dt.date | None = No
     issued_at = issued_at or dt.datetime.now(ZoneInfo("Asia/Tokyo"))
     due = payment_due_date(closing, settings["billing"]["payment_month_offset"])
     companies = load_companies(companies_csv or ROOT / "config" / "companies.csv")
+    pdf_render.configure_fonts(settings.get("font", {}).get("candidates"), ROOT)
+    pdf_render.register_font()
+    font_warning = None if pdf_render.FONT_LABEL.startswith("MS 明朝") else \
+        f"MS 明朝が見つからないため、代替フォント「{pdf_render.FONT_LABEL}」で作成しました"
 
     results = []
     for seq, inv in enumerate(invoices, start=1):
@@ -57,6 +62,8 @@ def generate(excel, closing: dt.date | None = None, created: dt.date | None = No
             bank = {}
         elif not (bank.get("三菱UFJ_口座番号") and bank.get("みずほ_口座番号")):
             warnings.append("companies.csv に振込先口座が未設定です")
+        if font_warning:
+            warnings.append(font_warning)
         out_of_period = [i for i in inv.items if i.date[:6] != closing.strftime("%Y%m")]
         if out_of_period:
             warnings.append(f"締め月以外の検収日の明細が {len(out_of_period)} 件含まれています（請求に含めています）")

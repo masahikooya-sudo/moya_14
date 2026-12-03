@@ -18,6 +18,7 @@ pip install -r requirements.txt
 ```
 
 - `assets/seal_company.png`（角印）と `assets/seal_staff.png`（担当印）を置くと、表紙に印影が入ります（無ければ印影なしで出力）。
+- PDFのフォントは **MS 明朝** です（Windows の `C:\Windows\Fonts\msmincho.ttc` を自動で使用）。Windows 以外で使う場合は `msmincho.ttc` を `fonts` フォルダに置いてください。見つからない場合は代替の明朝体で作成し、画面の「注意」欄に表示します。
 - `config/companies.csv` に各社の振込先口座（三菱UFJ／みずほ）を登録してください。**未登録の会社は口座欄が空欄になり、画面に注意が出ます。**
 
 ### Web画面で使う（おすすめ）

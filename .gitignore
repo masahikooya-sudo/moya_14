@@ -7,3 +7,5 @@ assets/*.png
 assets/*.jpg
 *.xlsx
 *.pdf
+fonts/*.ttc
+fonts/*.ttf

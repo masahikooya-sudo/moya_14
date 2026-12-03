@@ -18,36 +18,52 @@ from .billing import CompanyInvoice, LineItem
 PAGE_W, PAGE_H = landscape(A4)
 GRAY = Color(0.85, 0.85, 0.85)
 
-FONT_CANDIDATES = [
-    # (path, subfontIndex)
-    ("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", 0),
-    ("/usr/share/fonts/truetype/fonts-japanese-gothic.ttf", 0),
-    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
-    ("C:/Windows/Fonts/msgothic.ttc", 0),
-    ("C:/Windows/Fonts/meiryo.ttc", 0),
-    ("C:/Windows/Fonts/YuGothM.ttc", 0),
-    ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
-    ("/Library/Fonts/Osaka.ttf", 0),
+import os
+
+# 既定のフォント候補（config/settings.toml の [font] で上書き可）。先頭から順に探し、最初に見つかったものを使う。
+DEFAULT_FONT_CANDIDATES = [
+    # MS 明朝（Windows 標準。msmincho.ttc の 0番目が「MS 明朝」、1番目が「MS P明朝」）
+    {"path": "%WINDIR%/Fonts/msmincho.ttc", "index": 0, "label": "MS 明朝"},
+    {"path": "C:/Windows/Fonts/msmincho.ttc", "index": 0, "label": "MS 明朝"},
+    {"path": "~/Library/Fonts/msmincho.ttc", "index": 0, "label": "MS 明朝"},
+    {"path": "/Library/Fonts/msmincho.ttc", "index": 0, "label": "MS 明朝"},
+    {"path": "fonts/msmincho.ttc", "index": 0, "label": "MS 明朝"},
+    # 代替（MS 明朝が無い環境用）
+    {"path": "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf", "index": 0, "label": "IPA明朝（代替）"},
+    {"path": "/usr/share/fonts/truetype/fonts-japanese-mincho.ttf", "index": 0, "label": "IPA明朝（代替）"},
+    {"path": "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "index": 0, "label": "IPAゴシック（代替）"},
 ]
-_FONT = None
+_FONT: str | None = None
+FONT_LABEL = ""
+_CANDIDATES = DEFAULT_FONT_CANDIDATES
 
 
-def register_font(extra_path: str | None = None) -> str:
-    """日本語フォントを登録してフォント名を返す。TTFが無ければ組込みCIDフォントを使う。"""
-    global _FONT
+def configure_fonts(candidates: list[dict] | None, base_dir: Path | None = None):
+    """設定ファイルのフォント候補を使うようにする（次回の描画から有効）。"""
+    global _CANDIDATES, _FONT
+    _CANDIDATES = [dict(c, path=str((base_dir / c["path"]) if base_dir and not Path(os.path.expandvars(os.path.expanduser(c["path"]))).is_absolute()
+                                    and not c["path"].startswith(("%", "~")) else c["path"]))
+                   for c in candidates] if candidates else DEFAULT_FONT_CANDIDATES
+    _FONT = None
+
+
+def register_font() -> str:
+    """日本語フォントを登録してフォント名を返す。候補が1つも無ければ組込みCIDフォント（明朝）を使う。"""
+    global _FONT, FONT_LABEL
     if _FONT:
         return _FONT
-    cands = ([(extra_path, 0)] if extra_path else []) + FONT_CANDIDATES
-    for p, idx in cands:
-        if p and Path(p).exists():
+    for c in _CANDIDATES:
+        p = os.path.expandvars(os.path.expanduser(c["path"]))
+        if Path(p).exists():
             try:
-                pdfmetrics.registerFont(TTFont("JP", p, subfontIndex=idx))
-                _FONT = "JP"
+                name = f"JP_{abs(hash((p, c.get('index', 0))))}"
+                pdfmetrics.registerFont(TTFont(name, p, subfontIndex=int(c.get("index", 0))))
+                _FONT, FONT_LABEL = name, c.get("label", Path(p).name)
                 return _FONT
             except Exception:
                 continue
-    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
-    _FONT = "HeiseiKakuGo-W5"
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiMin-W3"))
+    _FONT, FONT_LABEL = "HeiseiMin-W3", "平成明朝（PDF組込・代替）"
     return _FONT
 
 

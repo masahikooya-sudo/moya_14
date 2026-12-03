@@ -107,3 +107,12 @@ def test_covers_pdf_for_seal_application():
     assert "ご請求対象一覧" not in text and "支払代行手数料合計" not in text
     assert all(r["結果"] == "OK" for r in check_covers(covers, {r.invoice.code: r.pdf for r in res}))
     assert covers_file_name(res).startswith("押印申請用_請求書一括_")
+
+
+def test_font_falls_back_with_warning_when_ms_mincho_missing():
+    from invoice_tool import pdf_render
+    res = generate(excel(ROWS))
+    if pdf_render.FONT_LABEL.startswith("MS 明朝"):
+        assert not any("MS 明朝" in w for w in res[0].warnings)
+    else:
+        assert any("MS 明朝が見つからない" in w for w in res[0].warnings)
