@@ -102,6 +102,12 @@ class CompanyInvoice:
         return f"{self.code[:5]} - {self.code[5:]}" if len(self.code) == 8 else self.code
 
 
+def floor_yen(v) -> int:
+    """1円未満切り捨て（"1234.56" → 1234）。浮動小数の誤差を避けるため Decimal で計算する。"""
+    from decimal import ROUND_FLOOR
+    return int(Decimal(str(v).replace(",", "").strip()).to_integral_value(rounding=ROUND_FLOOR))
+
+
 def _to_int(v, col: str, row: int) -> int:
     try:
         f = float(str(v).replace(",", ""))
@@ -110,6 +116,13 @@ def _to_int(v, col: str, row: int) -> int:
     if f != int(f):
         raise InputError(f"{row}行目: 「{col}」に小数があります: {v!r}")
     return int(f)
+
+
+def _floor_price(v, row: int) -> int:
+    try:
+        return floor_yen(v)
+    except Exception:
+        raise InputError(f"{row}行目: 「検収単価」が数値ではありません: {v!r}")
 
 
 def _to_date(v, row: int) -> str:
@@ -152,7 +165,7 @@ def build_invoices(df: pd.DataFrame, settings: dict) -> list[CompanyInvoice]:
             line_no=r["明細番号"].strip(),
             name=r["品名"],
             maker_part=r["メーカー品番"],
-            unit_price=_to_int(r["検収単価"], "検収単価", row),
+            unit_price=_floor_price(r["検収単価"], row),  # 単価は1円未満切り捨て
             qty=_to_int(r["検収数量"], "検収数量", row),
             unit=r["単位"],
             amount=_to_int(r["検収金額"], "検収金額", row),

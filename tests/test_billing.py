@@ -138,3 +138,18 @@ def test_detail_excel_rows_and_fee_rows():
     fee = out[out["品名"].str.startswith("手数料")]
     assert set(fee["消費税率"]) == {"10"} and set(fee["単位"]) == {"式"}
     assert all(r["結果"] == "OK" for r in check_detail_excel(data, excel(rows), load_settings()["fee"]))
+
+
+def test_unit_price_is_floored_to_yen():
+    from openpyxl import load_workbook
+    from invoice_tool import build_detail
+    rows = [dict(r) for r in ROWS]
+    rows[2].update({"検収単価": "1234.56", "検収数量": "10", "検収金額": "12345"})
+    _, data = build_detail(excel(rows))
+    ws = load_workbook(io.BytesIO(data)).active
+    col = [c.value for c in ws[1]].index("検収単価") + 1
+    vals = [ws.cell(r, col) for r in range(2, ws.max_row + 1)]
+    assert 1234 in [c.value for c in vals]
+    assert all(isinstance(c.value, int) and ".00" not in c.number_format for c in vals)
+    res = generate(excel(rows))                          # 請求書PDFも小数単価でエラーにならない
+    assert any(i.unit_price == 1234 for r in res for i in r.invoice.items)

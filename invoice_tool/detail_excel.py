@@ -2,6 +2,7 @@
 
 既存の提出ファイル（ご請求明細データ_202611.xlsx, 4,214行）と元データ（OrderDL_20261130151500.xlsx, 3,122行）
 を突き合わせて確認したルール:
+  * 検収単価は1円未満切り捨ての整数で出力し、小数点以下は表示しない（#,##0）。
   * 列は元データの 51 列（サプライヤ企業コード・サプライヤ企業名・管理項目名４・管理項目データ内容４ を除く）。
     見出しの「管理項目名１〜３（明細）」は「管理項目コード１〜３（明細）」、「検収日」は「検収承認完了日」に変える。
   * 行は 商品明細（全行）→ 手数料行（手数料対象の仕入先の明細ごとに1行）の順。
@@ -20,6 +21,8 @@ import io
 import math
 
 import pandas as pd
+
+from .billing import floor_yen
 from openpyxl import Workbook
 from openpyxl.styles import Border, Font, PatternFill, Side
 
@@ -42,7 +45,7 @@ OUT_COLUMNS = [
 ]
 INT_COLS = {"検収単価", "検収数量", "検収金額", "消費税率"}
 FMT = {
-    "検収単価": "#,##0.00;[Red]#,##0.00", "消費税率": "#,##0.00;[Red]#,##0.00",
+    "検収単価": "#,##0_);[Red]\\(#,##0\\)", "消費税率": "#,##0.00;[Red]#,##0.00",
     "検収数量": "#,##0_);[Red]\\(#,##0\\)", "検収金額": "#,##0_);[Red]\\(#,##0\\)",
 }
 WBS = ["管理項目コード１（明細）", "管理項目データ内容１（明細）", "管理項目コード２（明細）",
@@ -71,7 +74,7 @@ def build_rows(df: pd.DataFrame, settings: dict) -> list[dict]:
     for _, r in src.iterrows():
         row = {c: r.get(c, "") for c in OUT_COLUMNS}
         for c in INT_COLS:
-            row[c] = int(float(str(row[c]).replace(",", "")))
+            row[c] = floor_yen(row[c])  # 検収単価は1円未満切り捨て（他の列は元々整数）
         row.update(dict(zip(WBS, _wbs(df.loc[r.name], name_len))))
         items.append(row)
         if fee["enabled"] and str(r["サプライヤ企業コード"]).strip() in targets:
