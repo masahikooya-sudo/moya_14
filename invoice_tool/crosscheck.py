@@ -69,7 +69,7 @@ def expected_from_excel(df: pd.DataFrame, code: str, fee_cfg: dict) -> dict:
     d = df[df["バイヤ企業コード"].str.strip() == code]
     amt = pd.to_numeric(d["検収金額"]).astype(int)
     rate = pd.to_numeric(d["消費税率"]).astype(int)
-    is_fee_target = ~d["サプライヤ企業名"].str.contains(fee_cfg["exempt_supplier_keyword"], regex=False)
+    is_fee_target = d["サプライヤ企業コード"].str.strip().isin(fee_cfg["target_supplier_codes"])
     fees = [math.floor(a * fee_cfg["rate"] + 1e-9) for a in amt[is_fee_target]] if fee_cfg["enabled"] else []
     fee_total = sum(fees)
     b10 = int(amt[rate == 10].sum()) + fee_total
@@ -185,4 +185,38 @@ def check_covers(covers: bytes, pdfs: dict[str, bytes]) -> list[dict]:
         rows.append({"コード": "押印申請用", "会社名": code, "チェック項目": "表紙が各社請求書の表紙と同一",
                      "元Excel(期待値)": "同一", "PDF(印字値)": "同一" if text == original and disp in text else "相違",
                      "結果": "OK" if text == original and disp in text else "NG"})
+    return rows
+
+
+def check_detail_excel(detail: bytes, excel, fee_cfg: dict, pdfs: dict[str, bytes] | None = None) -> list[dict]:
+    """ご請求明細データ（Excel）を元Excel・請求書PDFと照合する。"""
+    if hasattr(excel, "seek"):
+        excel.seek(0)
+    df = pd.read_excel(excel, dtype=str).fillna("")
+    df = df[df["バイヤ企業コード"].str.strip() != ""]
+    out = pd.read_excel(io.BytesIO(detail), dtype=str).fillna("")
+    is_fee = out["品名"] == fee_cfg["item_name"]
+    rows = []
+
+    def add(code, name, item, e, g):
+        rows.append({"コード": "ご請求明細データ", "会社名": f"{code} {name}".strip(), "チェック項目": item,
+                     "元Excel(期待値)": e, "PDF(印字値)": g, "結果": "OK" if e == g else "NG"})
+
+    n_fee_exp = int(df["サプライヤ企業コード"].str.strip().isin(fee_cfg["target_supplier_codes"]).sum())
+    add("全社", "", "行数（明細＋手数料）", len(df) + n_fee_exp, len(out))
+    add("全社", "", "手数料行数", n_fee_exp, int(is_fee.sum()))
+    exp_items = Counter(zip(df["案件番号"], df["明細番号"], pd.to_numeric(df["検収金額"]).astype(int)))
+    got_items = Counter(zip(out["案件番号"][~is_fee], out["明細番号"][~is_fee],
+                            pd.to_numeric(out["検収金額"][~is_fee]).astype(int)))
+    add("全社", "", "明細1行ずつの一致（案件番号・明細番号・金額）", "全行一致",
+        "全行一致" if exp_items == got_items else "相違あり")
+    for code in sorted(df["バイヤ企業コード"].str.strip().unique()):
+        exp = expected_from_excel(df, code, fee_cfg)
+        part = out[out["バイヤ企業コード"].str.strip() == code]
+        got_total = int(pd.to_numeric(part["検収金額"]).sum())
+        name = df[df["バイヤ企業コード"].str.strip() == code]["バイヤ企業名"].iloc[0]
+        add(code, name, "検収金額合計（税抜・手数料込）", exp["item_total"] + exp["fee_total"], got_total)
+        if pdfs and code in pdfs:
+            pdf_total = read_pdf(pdfs[code], fee_cfg["item_name"]).list_total
+            add(code, name, "請求書PDFの合計金額（税抜き）と一致", pdf_total, got_total)
     return rows

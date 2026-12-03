@@ -38,8 +38,11 @@ rounding = "floor"
 tax_rate = 10
 item_name = "手数料（検収金額の1%)"
 unit = "式"
-# サプライヤ企業名にこの文字列を含む明細は手数料の対象外
-exempt_supplier_keyword = "SB C&S取扱品"
+# 手数料の対象となるサプライヤ企業コード（元データ AZ列）
+#   sd001 = アマゾンジャパン合同会社 / MOE02 = 株式会社ミスミ / MHR50 = 【役務】宮野商工株式会社【YKG】
+target_supplier_codes = ["sd001", "MOE02", "MHR50"]
+# 確認用: サプライヤ企業名にこの文字列を含まないのに上記コードに無い仕入先があれば、画面に注意を出す
+sb_supplier_keyword = "SB C&S取扱品"
 # 手数料の対象明細が無い会社の「支払代行手数料合計」ページに表示する文言
 none_text = "対象無し"
 
@@ -66,3 +69,15 @@ label = "MS 明朝"
 path = "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf"
 index = 0
 label = "IPA明朝（代替）"
+
+[detail_excel]
+# 先方提出用「ご請求明細データ」Excel
+file_name_format = "ご請求明細データ_{closing:%Y%m}.xlsx"
+# 管理項目データ内容１（開発WBS名称）の最大文字数
+wbs_name_max_len = 29
+# 手数料行の課税区分
+fee_tax_category = "課税（税抜き）"
+# 見出しの色（既存の提出ファイルに合わせる）
+header_color = "E2EFDA"
+highlight_columns = ["検収単価", "検収金額", "検収承認完了日"]
+bold_columns = ["検収承認完了日"]

@@ -3,7 +3,7 @@
 見本PDF（2026年11月締め 5社分）と照合して確認したルール:
   * Excel の全行（ステータス=検収完了）を バイヤ企業コード ごとに請求する。
     検収日が締め月より前の行（遅れ検収分）も含める。
-  * サプライヤ企業名に「SB C&S取扱品」を含まない明細（Amazon・ミスミ等）には
+  * サプライヤ企業コードが sd001(Amazon)・MOE02(ミスミ)・MHR50(宮野商工) の明細には
     明細ごとに 検収金額×1% (円未満切り捨て) の支払代行手数料を加算する。
     手数料の税率は元明細の税率に関係なく 10%。
   * 請求額(10%) = 10%明細の合計 + 手数料合計、請求額(8%) = 8%明細の合計、
@@ -25,7 +25,7 @@ import pandas as pd
 REQUIRED_COLUMNS = [
     "バイヤ企業コード", "バイヤ企業名", "案件番号", "明細番号",
     "検収単価", "検収数量", "検収金額", "消費税率",
-    "メーカー品番", "品名", "単位", "検収日", "サプライヤ企業名",
+    "メーカー品番", "品名", "単位", "検収日", "サプライヤ企業コード", "サプライヤ企業名",
 ]
 
 
@@ -159,7 +159,7 @@ def build_invoices(df: pd.DataFrame, settings: dict) -> list[CompanyInvoice]:
             tax_rate=rate,
         )
         inv.items.append(item)
-        if fee_cfg["enabled"] and fee_cfg["exempt_supplier_keyword"] not in r["サプライヤ企業名"]:
+        if fee_cfg["enabled"] and r["サプライヤ企業コード"].strip() in fee_cfg["target_supplier_codes"]:
             fee = _round(item.amount * fee_cfg["rate"], fee_cfg["rounding"])
             inv.fees.append(LineItem(
                 date=item.date, order_no=item.order_no, line_no=item.line_no,
@@ -191,3 +191,11 @@ def load_companies(path: Path) -> dict[str, dict]:
         return {}
     df = pd.read_csv(path, dtype=str).fillna("")
     return {r["バイヤ企業コード"].strip(): r.to_dict() for _, r in df.iterrows()}
+
+
+def unknown_fee_suppliers(df: pd.DataFrame, fee_cfg: dict) -> pd.DataFrame:
+    """「SB C&S取扱品」ではないのに手数料対象コードにも無い仕入先（手数料の付け漏れの可能性）。"""
+    kw = fee_cfg.get("sb_supplier_keyword", "SB C&S取扱品")
+    m = (~df["サプライヤ企業名"].str.contains(kw, regex=False)
+         & ~df["サプライヤ企業コード"].str.strip().isin(fee_cfg["target_supplier_codes"]))
+    return df[m]

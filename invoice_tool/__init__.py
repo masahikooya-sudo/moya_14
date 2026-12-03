@@ -11,12 +11,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .billing import (CompanyInvoice, InputError, build_invoices, default_closing_date,
-                      load_companies, payment_due_date, read_order_excel)
+                      load_companies, payment_due_date, read_order_excel,
+                      unknown_fee_suppliers)
 from . import pdf_render
 from .pdf_render import RenderContext, render_invoice
 
 ROOT = Path(__file__).resolve().parent.parent
-__all__ = ["generate", "GeneratedInvoice", "InputError", "zip_results", "load_settings", "covers_pdf", "covers_file_name"]
+__all__ = ["generate", "GeneratedInvoice", "InputError", "zip_results", "load_settings", "covers_pdf", "covers_file_name", "build_detail"]
 
 
 def load_settings(path: Path | None = None) -> dict:
@@ -64,6 +65,10 @@ def generate(excel, closing: dt.date | None = None, created: dt.date | None = No
             warnings.append("companies.csv に振込先口座が未設定です")
         if font_warning:
             warnings.append(font_warning)
+        unk = unknown_fee_suppliers(df[df["バイヤ企業コード"].str.strip() == inv.code], settings["fee"])
+        if len(unk):
+            names = "、".join(sorted(set(unk["サプライヤ企業コード"] + ":" + unk["サプライヤ企業名"])))
+            warnings.append(f"手数料対象コードに無い SB C&S取扱品以外の仕入先があります（{names}）。手数料の要否を確認してください")
         out_of_period = [i for i in inv.items if i.date[:6] != closing.strftime("%Y%m")]
         if out_of_period:
             warnings.append(f"締め月以外の検収日の明細が {len(out_of_period)} 件含まれています（請求に含めています）")
@@ -104,3 +109,14 @@ def covers_pdf(results: list[GeneratedInvoice]) -> bytes:
 def covers_file_name(results: list[GeneratedInvoice], settings: dict | None = None) -> str:
     closing = re.search(r"(\d{8})\.pdf$", results[0].file_name) if results else None
     return f"押印申請用_請求書一括_{closing.group(1) if closing else ''}.pdf"
+
+
+def build_detail(excel, closing: dt.date | None = None, settings: dict | None = None) -> tuple[str, bytes]:
+    """先方提出用「ご請求明細データ_yyyymm.xlsx」を作る。(ファイル名, バイト列) を返す。"""
+    from .detail_excel import build_detail_excel, detail_file_name
+    settings = settings or load_settings()
+    if hasattr(excel, "seek"):
+        excel.seek(0)
+    df = read_order_excel(excel)
+    closing = closing or default_closing_date(df)
+    return detail_file_name(settings, closing), build_detail_excel(df, settings)

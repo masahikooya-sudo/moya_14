@@ -14,7 +14,8 @@ AMZ = "アマゾンジャパン合同会社"
 def row(code, order, line, price, qty, rate, supplier, date="2026/11/10", name="テスト品"):
     return {"バイヤ企業コード": code, "バイヤ企業名": f"会社{code}", "案件番号": order, "明細番号": line,
             "検収単価": str(price), "検収数量": str(qty), "検収金額": str(price * qty), "消費税率": str(rate),
-            "メーカー品番": "X-1", "品名": name, "単位": "個", "検収日": date, "サプライヤ企業名": supplier}
+            "メーカー品番": "X-1", "品名": name, "単位": "個", "検収日": date, "サプライヤ企業名": supplier,
+            "サプライヤ企業コード": "sd001" if supplier == AMZ else "PMV01"}
 
 
 def excel(rows) -> io.BytesIO:
@@ -76,7 +77,7 @@ def test_spec_excel():
     from invoice_tool import ROOT
     from invoice_tool.spec import build_spec
     wb = load_workbook(io.BytesIO(build_spec(load_settings(), ROOT / "config" / "companies.csv")))
-    assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "5_ダブルチェック", "6_設定項目", "7_会社マスタ"]
+    assert wb.sheetnames == ["1_概要", "2_入力項目", "3_計算ルール", "4_帳票レイアウト", "4b_ご請求明細データ", "5_ダブルチェック", "6_設定項目", "7_会社マスタ"]
     rules = " ".join(str(c.value) for r in wb["3_計算ルール"].iter_rows() for c in r)
     assert "1%" in rules and "対象無し" in rules
 
@@ -116,3 +117,24 @@ def test_font_falls_back_with_warning_when_ms_mincho_missing():
         assert not any("MS 明朝" in w for w in res[0].warnings)
     else:
         assert any("MS 明朝が見つからない" in w for w in res[0].warnings)
+
+
+def test_detail_excel_rows_and_fee_rows():
+    from invoice_tool import build_detail
+    from invoice_tool.crosscheck import check_detail_excel
+    rows = [dict(r) for r in ROWS]
+    rows[0].update({"管理項目データ内容１（明細）": "C03031 他_[ORG]開発統括部伝送器2部-GeneralAct-長い名称のテスト",
+                    "管理項目データ内容２（明細）": "HE HE(Hard Expense)", "管理項目データ内容３（明細）": "1TF 伝送器_DRD",
+                    "管理項目データ内容４（明細）": "000 固定値"})
+    name, data = build_detail(excel(rows))
+    assert name == "ご請求明細データ_202611.xlsx"
+    out = pd.read_excel(io.BytesIO(data), dtype=str).fillna("")
+    assert len(out) == len(rows) + 3                      # Amazon 3行に手数料行
+    assert list(out["品名"][-3:]) == ["手数料（検収金額の1%)"] * 3
+    assert list(out["検収承認完了日"][:len(rows)]) == sorted(out["検収承認完了日"][:len(rows)])
+    wbs = out[out["管理項目コード１（明細）"] != ""]
+    assert set(wbs["管理項目コード１（明細）"]) == {"C03031-HE-1TF-000"}
+    assert all(len(v) <= 29 for v in wbs["管理項目データ内容１（明細）"])
+    fee = out[out["品名"].str.startswith("手数料")]
+    assert set(fee["消費税率"]) == {"10"} and set(fee["単位"]) == {"式"}
+    assert all(r["結果"] == "OK" for r in check_detail_excel(data, excel(rows), load_settings()["fee"]))
